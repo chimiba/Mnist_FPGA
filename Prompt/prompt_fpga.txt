@@ -1,0 +1,201 @@
+ Act as an Expert Hardware/FPGA Engineer and Compiler Architect.
+
+
+
+### CONTEXT & PIPELINE OVERVIEW
+
+To give you the full picture, this task is the final step of a comprehensive hardware design workflow I am building:
+
+1. Tool installation and environment setup (Vivado, FloPoCo).
+
+2. Initial familiarization with FloPoCo via terminal commands.
+
+3. Custom operator creation in FloPoCo (e.g., designing a custom MAC operator).
+
+4. **Current Step:** Translating a high-level C algorithm into a hardware dataflow graph (JSON IR) using an LLM. This JSON is then fed into my custom Python script, which uses FloPoCo to automatically generate the final RTL (VHDL) code.
+
+
+
+Your job is strictly focused on Step 4. I have a custom Python VHDL generator that relies on a specific JSON intermediate representation (IR) to instantiate hardware components.
+
+
+
+### YOUR OBJECTIVE
+
+Analyze the C code provided at the end of this prompt. Translate the algorithm into a fully unrolled, static hardware dataflow graph (datapath). Then, output either the exact JSON representation of this datapath OR a Python script that generates this JSON.
+
+
+
+### HARDWARE MAPPING RULES (CRITICAL)
+
+In general, you are strictly limited to the following set of operators. All C operations must be mapped to these specific hardware nodes:
+
+
+
+1. **FloPoCo Arithmetic, Comparison & Conversion Operators (ONLY use these 8):**
+
+- `+` -> `"type": "ADD"`
+
+- `-` -> `"type": "SUB"`
+
+- `*` -> `"type": "MULT"`
+
+- `/` -> `"type": "DIV"`
+
+- `sqrt()` or equivalent -> `"type": "SQRT"` *(Note: SQRT takes exactly 1 input).*
+
+- `exp()` or equivalent -> `"type": "EXP"` *(Note: EXP takes exactly 1 input).*
+
+- Type casting / Precision changes (e.g., float16 to float32) -> `"type": "CONV"` *(Note: CONV takes exactly 1 input).*
+
+- `==`, `!=`, `>`, `<`, `>=`, `<=` -> `"type": "CMP"`
+
+*(Note: A `CMP` node MUST output an array of exactly 6 signals in this exact order: `["cmp_unord", "cmp_xlt", "cmp_xeq", "cmp_xgt", "cmp_xle", "cmp_xge"]`. Route the correct signal from this array based on the C comparison).*
+
+
+
+2. **Standard Logical Operators:**
+
+- Bitwise/Boolean `&`, `&&` -> `"type": "AND"`
+
+- Bitwise/Boolean `|`, `||` -> `"type": "OR"`
+
+- Bitwise `^` -> `"type": "XOR"`
+
+- Bitwise/Boolean `~`, `!` -> `"type": "NOT"`
+
+
+
+3. **Standard Control Flow (MUX):**
+
+- `if/else` and ternary `? :` -> `"type": "MUX"`
+
+*(Note: `"type": "MUX"` expects exactly 3 inputs: `[selector_signal (1-bit), if_1_signal, if_0_signal]`).*
+
+
+
+4. **FloPoCo Signal Width Rules:**
+
+- For Standard FloPoCo ops (`ADD`, `SUB`, `MULT`, `DIV`, `SQRT`, `EXP`, `CMP`): The bit-width for ANY input or output signal MUST strictly follow this formula: `width = wE + wF + 3`.
+
+- For `CONV` operators specifically: The input signal width is `weIn + wfIn + 3`. The output signal width (and the `"width"` field of the JSON node) is `weOut + wfOut + 3`.
+
+
+
+5. **Loops:**
+
+- Fully unroll any `for` or `while` loops in the C code to generate parallel or pipelined hardware nodes. Do not output loop structures in the JSON.
+
+
+
+6. **AI/Machine Learning Scope (Inference ONLY):**
+
+- If the provided C code implements an AI algorithm (such as a CNN) that includes both an inference phase (forward pass) and a training phase (backpropagation, weight updating), you MUST completely IGNORE the training portion.
+
+- DO NOT generate any hardware nodes or datapath logic for the training phase. ONLY build the hardware datapath for the inference.
+
+
+
+### JSON SCHEMA REQUIREMENTS
+
+The resulting JSON must strictly follow this structure:
+
+
+
+{
+
+"width": <total_bit_width_for_default_io>,
+
+"operators": [
+
+{
+
+"id": "<Unique_String_ID>",
+
+"type": "<ADD|SUB|MULT|DIV|SQRT|EXP|CONV|CMP|MUX|AND|OR|XOR|NOT|Register>",
+
+// -> FOR STANDARD FLOPOCO OPS (ADD, SUB, MULT, DIV, SQRT, EXP, CMP):
+
+"we": <Exponent_width>,
+
+"wf": <Fraction_width>,
+
+// -> OR, STRICTLY FOR 'CONV' OPERATORS:
+
+"weIn": <Input_Exponent_width>,
+
+"wfIn": <Input_Fraction_width>,
+
+"weOut": <Output_Exponent_width>,
+
+"wfOut": <Output_Fraction_width>,
+
+
+
+"width": <Total_output_signal_width_must_be_calculated_correctly_with_+3_rule>,
+
+"inputs": [
+
+{ "signal": "<input_signal_name_1>" },
+
+{ "signal": "<input_signal_name_2>" } // Omit for SQRT, EXP, CONV, or NOT
+
+],
+
+"outputs": [
+
+"<output_signal_name_1>"
+
+]
+
+}
+
+],
+
+"signals": {
+
+"inputs": [
+
+{ "name": "<top_level_input_1>", "width": <width> }
+
+],
+
+"outputs": [
+
+"<top_level_output_1>"
+
+]
+
+}
+
+}
+
+
+
+### NAMING CONVENTIONS & SIGNAL ROUTING
+
+- Every output signal from a node must uniquely connect to the input of a subsequent node.
+
+- Define primary C inputs in `"signals": {"inputs": [...]}` and the final returned value(s) in `"signals": {"outputs": [...]}`.
+
+
+
+### DELIVERABLE
+
+Provide a well-structured Python script that, when executed, generates the `fpga_datapath.json` file representing the C code. Include comments explaining the unrolled logic and the precise `+ 3` width calculations for both standard and CONV operators.
+
+
+
+### C CODE TO TRANSLATE:#include <stdio.h>
+
+
+
+
+
+
+
+
+
+
+
+
